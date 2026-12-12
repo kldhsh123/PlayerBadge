@@ -1,128 +1,131 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
-using Exiled.API.Features;
+using LabApi.Features.Console;
+using LabApi.Features.Wrappers;
+using LabApi.Loader.Features.Paths;
 using MEC;
 
 namespace PlayerBadge
 {
     public class BadgeManager
     {
-        private List<BadgeData> _badges = new List<BadgeData>();
+        private static readonly string[] AvailableColors = { "red", "yellow", "cyan", "green", "aqua", "pink", "white", "orange" };
 
-        private HashSet<Player> _rainbowPlayers = new HashSet<Player>();
+        private readonly Dictionary<string, BadgeData> _badges = new Dictionary<string, BadgeData>(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<Player> _rainbowPlayers = new HashSet<Player>();
 
         private CoroutineHandle _rainbowCoroutine;
-
-        private readonly string[] _availableColors = { "red", "yellow", "cyan", "green", "aqua", "pink", "white", "orange" };
-
-        private int _currentColorIndex = 0;
+        private int _currentColorIndex;
 
         public void LoadBadges()
         {
             try
             {
-                var configPath = PlayerBadge.Instance.Config.ConfigFilePath;
-
+                var configPath = ResolveConfigPath();
                 var directory = Path.GetDirectoryName(configPath);
-                if (!Directory.Exists(directory))
-                {
+                if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
                     Directory.CreateDirectory(directory);
-                }
 
                 if (!File.Exists(configPath))
-                {
                     CreateExampleConfigFile(configPath);
-                }
 
-                var lines = File.ReadAllLines(configPath);
                 _badges.Clear();
+                _rainbowPlayers.Clear();
 
-                foreach (var line in lines)
+                var hasRainbow = false;
+                var debug = PlayerBadgePlugin.Instance.Config.Debug;
+
+                foreach (var line in File.ReadAllLines(configPath))
                 {
                     var badge = BadgeData.ParseFromConfigLine(line);
-                    if (badge != null)
-                    {
-                        _badges.Add(badge);
-                        if (PlayerBadge.Instance.Config.Debug)
-                        {
-                            Log.Debug($"加载称号: {badge}");
-                        }
-                    }
+                    if (badge == null)
+                        continue;
+
+                    _badges[badge.UserId] = badge;
+                    if (badge.IsRainbow)
+                        hasRainbow = true;
+
+                    Logger.Debug($"Loaded badge: {badge}", debug);
                 }
 
-                Log.Debug($"成功加载 {_badges.Count} 个玩家称号配置");
+                Logger.Debug($"Loaded {_badges.Count} player badge entries.", debug);
 
-                StartRainbowBadges();
+                if (hasRainbow)
+                    StartRainbowBadges();
+                else
+                    StopRainbowBadges();
             }
             catch (Exception ex)
             {
-                Log.Error($"加载称号配置时发生错误: {ex.Message}");
+                Logger.Error($"Failed to load badge configuration: {ex.Message}");
             }
-        }
-
-        private void CreateExampleConfigFile(string configPath)
-        {
-            var exampleContent = @"# PlayerBadge 配置文件
-# 格式: 玩家ID@平台:颜色:称号内容
-# 支持的平台: steam, discord
-# 支持的颜色: red, yellow, cyan, green, aqua, pink, white, orange, rainbow
-# 示例:
-# 76561198000000000@steam:red:管理员
-# 123456789@discord:rainbow:VIP玩家
-# 76561198111111111@steam:green:测试员
-
-# 在此添加您的玩家称号配置
-";
-            File.WriteAllText(configPath, exampleContent);
-            Log.Info($"已创建示例配置文件: {configPath}");
         }
 
         public void ApplyBadgeToPlayer(Player player)
         {
-            if (player == null)
+            if (player == null || string.IsNullOrEmpty(player.UserId) || !_badges.TryGetValue(player.UserId, out var badge))
                 return;
 
             try
             {
-                var badge = GetBadgeForPlayer(player);
-                if (badge != null)
+                var debug = PlayerBadgePlugin.Instance.Config.Debug;
+                player.GroupName = badge.Text;
+
+                if (badge.IsRainbow)
                 {
-                    if (badge.IsRainbow)
-                    {
-                        _rainbowPlayers.Add(player);
-                        player.RankName = badge.Text;
-                        player.RankColor = _availableColors[_currentColorIndex];
-                        
-                        if (PlayerBadge.Instance.Config.Debug)
-                        {
-                            Log.Debug($"为玩家 {player.Nickname} 应用彩色称号: {badge.Text}");
-                        }
-                    }
-                    else
-                    {
-                        player.RankName = badge.Text;
-                        player.RankColor = badge.Color;
-                        
-                        if (PlayerBadge.Instance.Config.Debug)
-                        {
-                            Log.Debug($"为玩家 {player.Nickname} 应用称号: {badge.Text} ({badge.Color})");
-                        }
-                    }
-
-
+                    _rainbowPlayers.Add(player);
+                    player.GroupColor = AvailableColors[_currentColorIndex];
+                    Logger.Debug($"Applied rainbow badge to {player.Nickname}: {badge.Text}", debug);
+                }
+                else
+                {
+                    player.GroupColor = badge.Color;
+                    Logger.Debug($"Applied badge to {player.Nickname}: {badge.Text} ({badge.Color})", debug);
                 }
             }
             catch (Exception ex)
             {
-                Log.Error($"为玩家 {player?.Nickname} 应用称号时发生错误: {ex.Message}");
+                Logger.Error($"Failed to apply badge to {player.Nickname}: {ex.Message}");
             }
         }
 
-        private BadgeData GetBadgeForPlayer(Player player)
+        public void StopRainbowBadges()
         {
-            return _badges.FirstOrDefault(badge => badge.MatchesPlayer(player));
+            if (_rainbowCoroutine.IsRunning)
+                Timing.KillCoroutines(_rainbowCoroutine);
+
+            _rainbowPlayers.Clear();
+        }
+
+        public void RemoveRainbowPlayer(Player player)
+        {
+            if (player != null)
+                _rainbowPlayers.Remove(player);
+        }
+
+        private string ResolveConfigPath()
+        {
+            var configuredPath = PlayerBadgePlugin.Instance.Config.ConfigFilePath;
+            var fileName = string.IsNullOrWhiteSpace(configuredPath) ? "PlayerBadge.txt" : configuredPath;
+            return Path.IsPathRooted(fileName)
+                ? fileName
+                : Path.Combine(PathManager.Configs.FullName, fileName);
+        }
+
+        private void CreateExampleConfigFile(string configPath)
+        {
+            var exampleContent =
+                "# PlayerBadge Configuration\n" +
+                "# Format: PlayerId@Platform:Color:BadgeText\n" +
+                "# Colors: red, yellow, cyan, green, aqua, pink, white, orange, rainbow\n" +
+                "# Examples:\n" +
+                "# 76561198000000000@steam:red:Admin\n" +
+                "# 123456789@discord:rainbow:VIP\n" +
+                "# 76561198111111111@steam:green:Tester\n";
+
+            File.WriteAllText(configPath, exampleContent);
+            Logger.Info($"Created example badge configuration file: {configPath}");
         }
 
         private void StartRainbowBadges()
@@ -133,63 +136,51 @@ namespace PlayerBadge
             _rainbowCoroutine = Timing.RunCoroutine(RainbowBadgeCoroutine());
         }
 
-        public void StopRainbowBadges()
-        {
-            if (_rainbowCoroutine.IsRunning)
-                Timing.KillCoroutines(_rainbowCoroutine);
-            
-            _rainbowPlayers.Clear();
-        }
-
         private IEnumerator<float> RainbowBadgeCoroutine()
         {
             while (true)
             {
-                yield return Timing.WaitForSeconds(PlayerBadge.Instance.Config.RainbowInterval);
+                var interval = Math.Max(0.1f, PlayerBadgePlugin.Instance.Config.RainbowInterval);
+                yield return Timing.WaitForSeconds(interval);
 
-                if (_rainbowPlayers.Count > 0)
+                if (_rainbowPlayers.Count == 0)
+                    continue;
+
+                _currentColorIndex = (_currentColorIndex + 1) % AvailableColors.Length;
+                var currentColor = AvailableColors[_currentColorIndex];
+
+                List<Player> playersToRemove = null;
+                foreach (var player in _rainbowPlayers)
                 {
-                    _currentColorIndex = (_currentColorIndex + 1) % _availableColors.Length;
-                    var currentColor = _availableColors[_currentColorIndex];
-
-                    var playersToRemove = new List<Player>();
-                    foreach (var player in _rainbowPlayers)
+                    if (player == null || !player.IsOnline)
                     {
-                        if (player == null || !player.IsConnected)
-                        {
-                            playersToRemove.Add(player);
-                            continue;
-                        }
+                        if (playersToRemove == null)
+                            playersToRemove = new List<Player>();
 
-                        try
-                        {
-                            player.RankColor = currentColor;
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Error($"更新玩家 {player.Nickname} 彩色称号时发生错误: {ex.Message}");
-                            playersToRemove.Add(player);
-                        }
+                        playersToRemove.Add(player);
+                        continue;
                     }
 
-                    foreach (var player in playersToRemove)
+                    try
                     {
-                        _rainbowPlayers.Remove(player);
+                        player.GroupColor = currentColor;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error($"Failed to update rainbow badge for {player.Nickname}: {ex.Message}");
+                        if (playersToRemove == null)
+                            playersToRemove = new List<Player>();
+
+                        playersToRemove.Add(player);
                     }
                 }
+
+                if (playersToRemove == null)
+                    continue;
+
+                foreach (var player in playersToRemove)
+                    _rainbowPlayers.Remove(player);
             }
-        }
-
-        public void ReloadConfig()
-        {
-            Log.Debug("正在重新加载称号配置...");
-            StopRainbowBadges();
-            LoadBadges();
-        }
-
-        public void RemoveRainbowPlayer(Player player)
-        {
-            _rainbowPlayers.Remove(player);
         }
     }
 }

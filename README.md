@@ -1,8 +1,18 @@
-# PlayerBadge  
-[![Github All Releases](https://img.shields.io/github/downloads/kldhsh123/PlayerBadge/total.svg)](https://github.com/kldhsh123/SCProphunt/releases)  
-为玩家提供自定义的服务器徽章  
-需要[EXILED 9.7.1+](https://github.com/ExMod-Team/EXILED/releases)  
-正常安装到EXILED的plugins目录  
-配置文件位于 %appdata%\EXILED\Configs\PlayerBadge.txt  
-不要在linux使用，这会是个悲剧。   
-(不要指望这个插件的质量，这只是一个测试项目。) 
+# PlayerBadge
+[![Github All Releases](https://img.shields.io/github/downloads/kldhsh123/PlayerBadge/total.svg)](https://github.com/kldhsh123/PlayerBadge/releases)
+
+Provides custom server badges for SCP: Secret Laboratory players.
+
+## Requirements
+- [LabAPI 1.1.7+](https://github.com/northwood-studios/LabAPI/releases)
+
+## Installation
+1. Place `PlayerBadge.dll` into your LabAPI `plugins` directory.
+2. Start the server once to generate the configuration files.
+3. Edit `PlayerBadge.txt` inside the LabAPI `configs` directory (or set a custom `config_file_path` in `config.yml`).
+
+## Badge Format
+```
+PlayerId@Platform:Color:BadgeText
+```
+Supported colors: `red`, `yellow`, `cyan`, `green`, `aqua`, `pink`, `white`, `orange`, `rainbow`

@@ -1,66 +1,33 @@
-using Exiled.API.Features;
-using Exiled.Events.EventArgs.Player;
-using Exiled.Events.EventArgs.Server;
+using LabApi.Events.Arguments.PlayerEvents;
+using LabApi.Events.CustomHandlers;
+using LabApi.Features.Console;
 
 namespace PlayerBadge
 {
-    public class EventHandlers
+    public class EventHandlers : CustomEventsHandler
     {
-        public void OnPlayerVerified(VerifiedEventArgs ev)
+        public override void OnPlayerJoined(PlayerJoinedEventArgs ev)
         {
-            try
-            {
-                if (ev.Player == null)
-                    return;
+            if (ev.Player == null)
+                return;
 
-                if (PlayerBadge.Instance.Config.Debug)
-                {
-                    Log.Debug($"玩家 {ev.Player.Nickname} ({ev.Player.UserId}) 已验证，正在检查称号配置...");
-                }
-
-                PlayerBadge.Instance.BadgeManager.ApplyBadgeToPlayer(ev.Player);
-            }
-            catch (System.Exception ex)
-            {
-                Log.Error($"处理玩家验证事件时发生错误: {ex.Message}");
-            }
+            Logger.Debug($"Player {ev.Player.Nickname} ({ev.Player.UserId}) joined, checking badge configuration.", PlayerBadgePlugin.Instance.Config.Debug);
+            PlayerBadgePlugin.Instance.BadgeManager.ApplyBadgeToPlayer(ev.Player);
         }
 
-        public void OnPlayerLeft(LeftEventArgs ev)
+        public override void OnPlayerLeft(PlayerLeftEventArgs ev)
         {
-            try
-            {
-                if (ev.Player == null)
-                    return;
+            if (ev.Player == null)
+                return;
 
-                PlayerBadge.Instance.BadgeManager?.RemoveRainbowPlayer(ev.Player);
-
-                if (PlayerBadge.Instance.Config.Debug)
-                {
-                    Log.Debug($"玩家 {ev.Player.Nickname} 已离开，已清理相关数据");
-                }
-            }
-            catch (System.Exception ex)
-            {
-                Log.Error($"处理玩家离开事件时发生错误: {ex.Message}");
-            }
+            PlayerBadgePlugin.Instance.BadgeManager.RemoveRainbowPlayer(ev.Player);
+            Logger.Debug($"Player {ev.Player.Nickname} left, cleaned up rainbow badge state.", PlayerBadgePlugin.Instance.Config.Debug);
         }
 
-        public void OnWaitingForPlayers()
+        public override void OnServerWaitingForPlayers()
         {
-            try
-            {
-                if (PlayerBadge.Instance.Config.Debug)
-                {
-                    Log.Debug("回合重启，正在重新加载称号配置...");
-                }
-
-                PlayerBadge.Instance.BadgeManager.LoadBadges();
-            }
-            catch (System.Exception ex)
-            {
-                Log.Error($"处理回合重启事件时发生错误: {ex.Message}");
-            }
+            Logger.Debug("Waiting for players, reloading badge configuration.", PlayerBadgePlugin.Instance.Config.Debug);
+            PlayerBadgePlugin.Instance.BadgeManager.LoadBadges();
         }
     }
 }

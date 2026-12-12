@@ -4,20 +4,17 @@ namespace PlayerBadge
 {
     public class BadgeData
     {
-        public string PlayerId { get; set; }
+        public string UserId { get; }
 
-        public string Platform { get; set; }
+        public string Color { get; }
 
-        public string Color { get; set; }
+        public string Text { get; }
 
-        public string Text { get; set; }
+        public bool IsRainbow { get; }
 
-        public bool IsRainbow { get; set; }
-
-        public BadgeData(string playerId, string platform, string color, string text)
+        public BadgeData(string userId, string color, string text)
         {
-            PlayerId = playerId;
-            Platform = platform;
+            UserId = userId;
             Color = color;
             Text = text;
             IsRainbow = color.Equals("rainbow", StringComparison.OrdinalIgnoreCase);
@@ -25,54 +22,33 @@ namespace PlayerBadge
 
         public static BadgeData ParseFromConfigLine(string configLine)
         {
-            if (string.IsNullOrWhiteSpace(configLine) || configLine.StartsWith("#"))
+            if (string.IsNullOrWhiteSpace(configLine))
                 return null;
 
-            try
-            {
-                var parts = configLine.Split(':');
-                if (parts.Length < 3)
-                    return null;
-
-                var idPlatformPart = parts[0];
-                var atIndex = idPlatformPart.LastIndexOf('@');
-                if (atIndex == -1)
-                    return null;
-
-                var playerId = idPlatformPart.Substring(0, atIndex);
-                var platform = idPlatformPart.Substring(atIndex + 1);
-
-                var color = parts[1];
-
-                var text = string.Join(":", parts, 2, parts.Length - 2);
-
-                return new BadgeData(playerId, platform, color, text);
-            }
-            catch (Exception)
-            {
+            var trimmed = configLine.Trim();
+            if (trimmed.StartsWith("#"))
                 return null;
-            }
-        }
 
-        public bool MatchesPlayer(Exiled.API.Features.Player player)
-        {
-            if (player == null)
-                return false;
+            var parts = trimmed.Split(new[] { ':' }, 3);
+            if (parts.Length < 3)
+                return null;
 
-            switch (Platform.ToLower())
-            {
-                case "steam":
-                    return player.UserId.Contains(PlayerId) || player.RawUserId.Contains(PlayerId);
-                case "discord":
-                    return player.UserId.Contains(PlayerId) || player.RawUserId.Contains(PlayerId);
-                default:
-                    return player.UserId.Contains(PlayerId) || player.RawUserId.Contains(PlayerId);
-            }
+            var userId = parts[0].Trim();
+            var atIndex = userId.LastIndexOf('@');
+            if (atIndex <= 0 || atIndex == userId.Length - 1)
+                return null;
+
+            var color = parts[1].Trim();
+            var text = parts[2].Trim();
+            if (string.IsNullOrEmpty(color) || string.IsNullOrEmpty(text))
+                return null;
+
+            return new BadgeData(userId, color, text);
         }
 
         public override string ToString()
         {
-            return $"{PlayerId}@{Platform}:{Color}:{Text}";
+            return $"{UserId}:{Color}:{Text}";
         }
     }
 }
